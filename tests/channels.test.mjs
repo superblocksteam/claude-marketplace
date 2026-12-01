@@ -18,6 +18,9 @@ import {
 const root = fileURLToPath(new URL("..", import.meta.url));
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const current = Channel.current(root);
+// A hosted branch has no CLI pin or lockfile for these tests to check.
+const cliTest = (name, fn) =>
+  test(name, { skip: !current.hasCli(root) && "this branch uses a hosted MCP server" }, fn);
 
 test("dev package operations preserve npm-login credentials when no token is supplied", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-npm-login-"));
@@ -88,7 +91,7 @@ test("channels form the main -> next -> master chain", () => {
   assert.throws(() => Channel.named("prod"), /Unknown channel/);
 });
 
-test("this branch owns one consistent exact CLI pin and its registry", () => {
+cliTest("this branch owns one consistent exact CLI pin and its registry", () => {
   const spec = current.cliVersion(root);
   assert.ok(Channel.isExactVersion(spec));
   const lock = readJson(join(current.pinDirectory(root), "package-lock.json"));
@@ -109,7 +112,7 @@ test("this branch owns one consistent exact CLI pin and its registry", () => {
   assert.ok(!existsSync(join(root, "channels")), "other channels' pins belong to their branches");
 });
 
-test("packaging copies the current channel without changing its pin or branding", (t) => {
+cliTest("packaging copies the current channel without changing its pin or branding", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-channel-"));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -129,7 +132,7 @@ test("packaging copies the current channel without changing its pin or branding"
   assert.throws(() => other.pinTo(root, "1.0.0"), /Check out/);
 });
 
-test("non-production branding is idempotent and follows each code or CLI update", (t) => {
+cliTest("non-production branding is idempotent and follows each code or CLI update", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-channel-brand-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -214,7 +217,7 @@ test("only public channels may ship preinstalled release artifacts", () => {
   assert.throws(() => Channel.named("dev").assertPublic(), /must not ship public artifacts/);
 });
 
-test("dev rejects public-registry substitution of any scoped dependency", (t) => {
+cliTest("dev rejects public-registry substitution of any scoped dependency", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-registry-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -235,7 +238,7 @@ test("dev rejects public-registry substitution of any scoped dependency", (t) =>
   );
 });
 
-test("pin verification rejects another package's tarball on the expected registry", (t) => {
+cliTest("pin verification rejects another package's tarball on the expected registry", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-tarball-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -250,7 +253,7 @@ test("pin verification rejects another package's tarball on the expected registr
   assert.throws(() => current.cliVersion(directory), /alias.*node_modules\/qs/i);
 });
 
-test("pin verification rejects missing tarball URLs without waiting for installation", (t) => {
+cliTest("pin verification rejects missing tarball URLs without waiting for installation", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-missing-source-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -271,7 +274,7 @@ test("pin verification rejects missing tarball URLs without waiting for installa
   }
 });
 
-test("a decoy alias cannot substitute another package for the pinned CLI", (t) => {
+cliTest("a decoy alias cannot substitute another package for the pinned CLI", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-cli-identity-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -288,7 +291,7 @@ test("a decoy alias cannot substitute another package for the pinned CLI", (t) =
   assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/cli/i);
 });
 
-test("an alias declaration only authorizes the dependency path it resolves to", (t) => {
+cliTest("an alias declaration only authorizes the dependency path it resolves to", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-alias-path-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -320,32 +323,35 @@ test("an alias declaration only authorizes the dependency path it resolves to", 
   assert.throws(() => current.cliVersion(directory), /alias.*decoy\/node_modules\/renamed/i);
 });
 
-test("internal package names cannot alias public packages even through optional dependencies", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "superblocks-sdk-identity-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  new ChannelMarketplace(current, root).write(directory);
-  const path = join(directory, PLUGIN, "package-lock.json");
-  const lock = readJson(path);
-  lock.packages["node_modules/@superblocksteam/cli"].optionalDependencies = {
-    "@superblocksteam/sdk": "npm:unrelated@1.0.0",
-  };
-  lock.packages["node_modules/@superblocksteam/sdk"] = {
-    name: "unrelated",
-    version: "1.0.0",
-    resolved: "https://registry.npmjs.org/unrelated/-/unrelated-1.0.0.tgz",
-  };
-  writeJson(path, lock);
-  assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
-  lock.packages["node_modules/@superblocksteam/cli"].dependencies["@superblocksteam/sdk"] =
-    "npm:unrelated@1.0.0";
-  writeJson(path, lock);
-  assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
-  delete lock.packages["node_modules/@superblocksteam/sdk"].resolved;
-  writeJson(path, lock);
-  assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
-});
+cliTest(
+  "internal package names cannot alias public packages even through optional dependencies",
+  (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "superblocks-sdk-identity-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    new ChannelMarketplace(current, root).write(directory);
+    const path = join(directory, PLUGIN, "package-lock.json");
+    const lock = readJson(path);
+    lock.packages["node_modules/@superblocksteam/cli"].optionalDependencies = {
+      "@superblocksteam/sdk": "npm:unrelated@1.0.0",
+    };
+    lock.packages["node_modules/@superblocksteam/sdk"] = {
+      name: "unrelated",
+      version: "1.0.0",
+      resolved: "https://registry.npmjs.org/unrelated/-/unrelated-1.0.0.tgz",
+    };
+    writeJson(path, lock);
+    assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
+    lock.packages["node_modules/@superblocksteam/cli"].dependencies["@superblocksteam/sdk"] =
+      "npm:unrelated@1.0.0";
+    writeJson(path, lock);
+    assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
+    delete lock.packages["node_modules/@superblocksteam/sdk"].resolved;
+    writeJson(path, lock);
+    assert.throws(() => current.cliVersion(directory), /alias.*@superblocksteam\/sdk/i);
+  },
+);
 
-test("alias authorization checks every dependency section of a parent", (t) => {
+cliTest("alias authorization checks every dependency section of a parent", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-alias-sections-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);
@@ -375,7 +381,7 @@ test("alias authorization checks every dependency section of a parent", (t) => {
   }
 });
 
-test("source rejection diagnostics identify mismatches without exposing URL secrets", (t) => {
+cliTest("source rejection diagnostics identify mismatches without exposing URL secrets", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "superblocks-source-diagnostics-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   new ChannelMarketplace(current, root).write(directory);

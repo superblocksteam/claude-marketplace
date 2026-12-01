@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,15 @@ export const PLUGIN = "plugins/superblocks-plugin";
 export const MARKETPLACE = ".claude-plugin/marketplace.json";
 export const MANIFEST = `${PLUGIN}/.claude-plugin/plugin.json`;
 export const PIN_FILES = ["package.json", "package-lock.json"];
+// A channel whose plugin has no package.json connects to a hosted MCP server
+// instead of starting the CLI. Its branch keeps its own copy of these paths, so
+// forward merges never bring the CLI launcher back.
+export const HOSTED_FILES = [
+  ...[...PIN_FILES, ".mcp.json", "README.md", "hooks", "scripts", "skills/configure"].map(
+    (path) => `${PLUGIN}/${path}`,
+  ),
+  "tests/superblocks-plugin.test.mjs",
+];
 export const BOT = {
   GIT_AUTHOR_NAME: "github-actions[bot]",
   GIT_AUTHOR_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com",
@@ -93,6 +103,15 @@ export class Channel {
 
   pinDirectory(root) {
     return join(root, PLUGIN);
+  }
+
+  hasCli(root) {
+    return existsSync(join(this.pinDirectory(root), "package.json"));
+  }
+
+  pluginVersion(root) {
+    const cli = this.hasCli(root) ? this.cliVersion(root) : undefined;
+    return new PluginVersion(root, this.name, cli).value();
   }
 
   cliVersion(root) {
@@ -233,6 +252,8 @@ export class Channel {
 
   pinTo(root, spec = this.distTag, reviewedLock) {
     this.assertCurrent(root);
+    if (!this.hasCli(root))
+      throw new Error(`${this.branch} uses a hosted MCP server and has no CLI to pin.`);
     if (spec !== this.distTag && !Channel.isExactVersion(spec))
       throw new Error(`Invalid CLI version: ${JSON.stringify(spec)}`);
     this.withNpm((directory, env) => {
@@ -306,7 +327,7 @@ export class Channel {
 
   assertVersion(root) {
     if (this.isMain) return;
-    const version = new PluginVersion(root, this.name, this.cliVersion(root)).value();
+    const version = this.pluginVersion(root);
     const entry = readJson(join(root, MARKETPLACE)).plugins.find(
       (plugin) => plugin.name === "superblocks",
     );
@@ -319,7 +340,7 @@ export class Channel {
   brand(root) {
     if (this.isMain) return;
     const manifest = readJson(join(root, MANIFEST));
-    const version = new PluginVersion(root, this.name, this.cliVersion(root)).value();
+    const version = this.pluginVersion(root);
     const displayName = this.displayName(manifest.displayName);
     writeJson(join(root, MANIFEST), { ...manifest, displayName, version });
     const marketplace = readJson(join(root, MARKETPLACE));
@@ -332,7 +353,7 @@ export class Channel {
 
   verify(root, destination) {
     this.assertCurrent(root);
-    this.cliVersion(root);
+    if (this.hasCli(root)) this.cliVersion(root);
     this.assertVersion(root);
     Channel.named("beta").withNpm((_, env) => {
       const run = (command, args, extra = {}) =>
@@ -341,6 +362,8 @@ export class Channel {
       run("npm", ["test"]);
       const tree = join(destination, "marketplace");
       new ChannelMarketplace(this, root).write(tree);
+      // A hosted channel has no CLI to install, package, or start.
+      if (!this.hasCli(root)) return;
       this.install(join(tree, PLUGIN));
       run(process.execPath, ["--test", "tests/installed/dependency-security.test.mjs"], {
         env: { ...env, TEST_PLUGIN_DIRECTORY: join(tree, PLUGIN) },
@@ -365,7 +388,7 @@ export class ChannelMarketplace {
 
   write(destination) {
     this.channel.assertCurrent(this.root);
-    this.channel.cliVersion(this.root);
+    if (this.channel.hasCli(this.root)) this.channel.cliVersion(this.root);
     mkdirSync(destination, { recursive: true });
     for (const entry of [".claude-plugin", "plugins", "README.md"]) {
       cpSync(join(this.root, entry), join(destination, entry), {

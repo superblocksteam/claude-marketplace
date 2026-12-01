@@ -253,6 +253,68 @@ test("forward merges carry shared changes main -> next -> master while pins stay
   );
 });
 
+test("a hosted master keeps its plugin files and takes no CLI pin from forward merges", (t) => {
+  const repo = new ChannelRepository(t);
+  repo.write(`${plugin}/.mcp.json`, { mcpServers: { superblocks: { command: "node" } } });
+  repo.write(`${plugin}/hooks/guidance.sh`, "local guidance\n");
+  repo.write(`${plugin}/scripts/launch-mcp.mjs`, "launch\n");
+  const shared = repo.commit("main", "add the local launcher");
+  repo.forward("next").publish(repo.forward("next").prepare(shared).commit);
+  const dev = repo.forward("dev");
+  repo.git("fetch", "--quiet", "origin");
+  dev.publish(dev.prepare(repo.git("rev-parse", "origin/next")).commit);
+  repo.git("fetch", "--quiet", "origin");
+  repo.git("switch", "--quiet", "--detach", "origin/master");
+  repo.git("rm", "--quiet", "-r", `${plugin}/package.json`, `${plugin}/package-lock.json`);
+  repo.git("rm", "--quiet", "-r", `${plugin}/scripts`);
+  const remote = { mcpServers: { superblocks: { type: "http", url: "https://dev.example/mcp" } } };
+  repo.write(`${plugin}/.mcp.json`, remote);
+  repo.write(`${plugin}/hooks/guidance.sh`, "hosted guidance\n");
+  repo.write(`${plugin}/hooks/hosted-only.sh`, "hosted only\n");
+  const hosted = repo.commit("master", "connect to the hosted MCP server");
+
+  repo.git("switch", "--quiet", "main");
+  repo.write("shared.txt", "one\ntwo\nupstream fix\n");
+  repo.write(`${plugin}/hooks/guidance.sh`, "newer local guidance\n");
+  repo.write(`${plugin}/scripts/launch-mcp.mjs`, "newer launch\n");
+  repo.write(`${plugin}/scripts/added.mjs`, "new launcher helper\n");
+  const pkg = repo.json("HEAD", `${plugin}/package.json`);
+  pkg.overrides.qs = "6.16.1";
+  repo.write(`${plugin}/package.json`, pkg);
+  repo.pin("1.0.1");
+  const main = repo.commit("main", "shared fix and launcher changes");
+  const next = repo.forward("next");
+  const staged = next.prepare(main);
+  next.publish(staged.commit);
+  const calls = readFileSync(repo.npmCalls, "utf8").trim().split("\n").length;
+
+  const master = dev.prepare(staged.commit);
+  dev.publish(master.commit);
+  assert.equal(readFileSync(repo.npmCalls, "utf8").trim().split("\n").length, calls);
+  assert.deepEqual(
+    repo.git("rev-list", "--parents", "-n", "1", master.commit).split(" ").slice(1),
+    [hosted, staged.commit],
+  );
+  assert.equal(repo.git("show", `${master.commit}:shared.txt`), "one\ntwo\nupstream fix");
+  assert.deepEqual(repo.json(master.commit, `${plugin}/.mcp.json`), remote);
+  assert.equal(repo.git("show", `${master.commit}:${plugin}/hooks/guidance.sh`), "hosted guidance");
+  assert.equal(repo.git("show", `${master.commit}:${plugin}/hooks/hosted-only.sh`), "hosted only");
+  assert.equal(
+    repo.git("ls-tree", "-r", "--name-only", master.commit, "--", `${plugin}/scripts`),
+    "",
+  );
+  for (const file of ["package.json", "package-lock.json"])
+    assert.equal(repo.git("ls-tree", master.commit, "--", `${plugin}/${file}`), "");
+  const version = repo.json(master.commit, manifest).version;
+  assert.match(version, /^0\.0\.0-dev\.h[0-9a-f]{12}$/);
+  assert.equal(repo.json(master.commit, marketplace).plugins[0].version, version);
+  assert.equal(repo.json(master.commit, manifest).displayName, "Superblocks (dev)");
+  assert.equal(
+    repo.json(staged.commit, `${plugin}/package.json`).dependencies["@superblocksteam/cli"],
+    "2.0.0-next.1",
+  );
+});
+
 test("legacy package-only snapshots migrate without rewriting history or losing their pins", (t) => {
   const repo = new ChannelRepository(t, true);
   const previous = repo.git("rev-parse", "origin/next");
