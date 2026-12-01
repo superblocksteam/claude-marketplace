@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { ChannelPublication } from "./channel-publication.mjs";
-import { BOT, MANIFEST, MARKETPLACE, PLUGIN, readJson, writeJson } from "./channels.mjs";
+import {
+  BOT,
+  HOSTED_FILES,
+  MANIFEST,
+  MARKETPLACE,
+  PLUGIN,
+  readJson,
+  writeJson,
+} from "./channels.mjs";
 import { GitWorktree } from "./git-worktree.mjs";
 
 export class ChannelBranch {
@@ -26,13 +34,17 @@ export class ChannelBranch {
       previous,
       (checkout, directory) => {
         this.channel.assertCurrent(checkout);
-        const version = this.channel.cliVersion(checkout);
-        const lock = readFileSync(join(checkout, PLUGIN, "package-lock.json"), "utf8");
+        const hosted = !this.channel.hasCli(checkout);
         const owned = new Map([
-          [`${PLUGIN}/package.json`, { cli: version }],
           [MANIFEST, readJson(join(checkout, MANIFEST))],
           [MARKETPLACE, readJson(join(checkout, MARKETPLACE))],
         ]);
+        let version, lock;
+        if (!hosted) {
+          version = this.channel.cliVersion(checkout);
+          lock = readFileSync(join(checkout, PLUGIN, "package-lock.json"), "utf8");
+          owned.set(`${PLUGIN}/package.json`, { cli: version });
+        }
         if (!existsSync(join(checkout, "package.json"))) {
           this.#migrate(checkout, sourceSha, owned);
         } else {
@@ -44,6 +56,7 @@ export class ChannelBranch {
             .filter(Boolean);
           for (const file of conflicts) {
             if (file === `${PLUGIN}/package-lock.json`) continue;
+            if (hosted && this.#isHosted(file)) continue;
             if (!owned.has(file))
               throw new Error(
                 `Shared file conflict: ${file}. Resolve it on ${this.channel.branch} before retrying.`,
@@ -56,11 +69,35 @@ export class ChannelBranch {
           this.#preserve(file, value, settings);
           writeJson(join(checkout, file), value);
         }
-        writeFileSync(join(checkout, PLUGIN, "package-lock.json"), lock);
-        const reviewedLock = JSON.parse(
-          this.#git(["show", `${sourceSha}:${PLUGIN}/package-lock.json`], checkout),
-        );
-        this.channel.pinTo(checkout, version, reviewedLock);
+        let message = `chore(channel): merge ${this.channel.parent} into ${this.channel.branch}`;
+        if (hosted) {
+          // Upstream changes to the paths this branch keeps for itself are dropped.
+          // Name them in the merge commit and the log so a reviewer can port them.
+          const base = this.#git(["merge-base", previous, sourceSha], checkout);
+          const dropped = this.#git(
+            ["diff", "--name-only", base, sourceSha, "--", ...HOSTED_FILES],
+            checkout,
+          );
+          if (dropped) {
+            const note = `Kept ${this.channel.branch}'s own copy instead of upstream changes to:\n${dropped}`;
+            console.log(note);
+            message += `\n\n${note}`;
+          }
+          this.#git(["rm", "-r", "-q", "-f", "--ignore-unmatch", "--", ...HOSTED_FILES], checkout);
+          const kept = this.#git(
+            ["ls-tree", "--name-only", previous, "--", ...HOSTED_FILES],
+            checkout,
+          )
+            .split("\n")
+            .filter(Boolean);
+          if (kept.length) this.#git(["checkout", previous, "--", ...kept], checkout);
+        } else {
+          writeFileSync(join(checkout, PLUGIN, "package-lock.json"), lock);
+          const reviewedLock = JSON.parse(
+            this.#git(["show", `${sourceSha}:${PLUGIN}/package-lock.json`], checkout),
+          );
+          this.channel.pinTo(checkout, version, reviewedLock);
+        }
         this.channel.brand(checkout);
         this.#git(["add", "--all"], checkout);
         const tree = this.#git(["write-tree"], checkout);
@@ -72,7 +109,7 @@ export class ChannelBranch {
           "-p",
           sourceSha,
           "-m",
-          `chore(channel): merge ${this.channel.parent} into ${this.channel.branch}`,
+          message,
         ]);
         return { changed: true, commit };
       },
@@ -183,6 +220,10 @@ export class ChannelBranch {
       entry.displayName = this.channel.displayName(entry.displayName);
       entry.version = target.version;
     }
+  }
+
+  #isHosted(file) {
+    return HOSTED_FILES.some((path) => file === path || file.startsWith(`${path}/`));
   }
 
   #sha(value) {
