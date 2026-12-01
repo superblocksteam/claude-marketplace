@@ -16,7 +16,7 @@
       "homepage": "https://www.superblocks.com",
       "name": "superblocks",
       "source": "./plugins/superblocks-plugin",
-      "version": "0.0.0-dev.haf3319c94fc8"
+      "version": "0.0.0-dev.h7d63e1de2208"
     }
   ]
 }

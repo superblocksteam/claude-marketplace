@@ -5,9 +5,9 @@ description: Connect the Superblocks plugin to a Superblocks account in Claude C
 
 # Configure Superblocks
 
-The plugin connects to the Superblocks MCP server at
-`https://master.superblocks.dev/mcp`. Nothing runs on the user's computer, so
-Node.js, a terminal, and an API key are not needed.
+The plugin connects to a hosted Superblocks MCP server, the one its `.mcp.json`
+names for this plugin channel. Nothing runs on the user's computer, so Node.js,
+a terminal, and an API key are not needed.
 
 ## Connect in Cowork
 

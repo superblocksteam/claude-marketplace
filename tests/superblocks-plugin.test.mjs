@@ -48,7 +48,7 @@ test("the plugin connects to the dev server's hosted MCP and ships no CLI", asyn
     await assert.rejects(readFile(repoFile(`plugins/superblocks-plugin/${file}`)), {
       code: "ENOENT",
     });
-  assert.match(setup, /https:\/\/master\.superblocks\.dev\/mcp/);
+  assert.doesNotMatch(setup, /superblocks\.dev/);
   assert.match(setup, /Owner/);
   assert.doesNotMatch(setup, /set_server|plugin\.json|Node\.js 24/);
 });

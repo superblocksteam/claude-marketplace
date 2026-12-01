@@ -255,6 +255,13 @@ test("forward merges carry shared changes main -> next -> master while pins stay
 
 test("a hosted master keeps its plugin files and takes no CLI pin from forward merges", (t) => {
   const repo = new ChannelRepository(t);
+  // Text files master keeps for itself; both sides edit each one later.
+  const ownedText = [
+    `${plugin}/README.md`,
+    `${plugin}/skills/configure/SKILL.md`,
+    "tests/superblocks-plugin.test.mjs",
+  ];
+  for (const file of ownedText) repo.write(file, "local\n");
   repo.write(`${plugin}/.mcp.json`, { mcpServers: { superblocks: { command: "node" } } });
   repo.write(`${plugin}/hooks/guidance.sh`, "local guidance\n");
   repo.write(`${plugin}/scripts/launch-mcp.mjs`, "launch\n");
@@ -271,6 +278,7 @@ test("a hosted master keeps its plugin files and takes no CLI pin from forward m
   repo.write(`${plugin}/.mcp.json`, remote);
   repo.write(`${plugin}/hooks/guidance.sh`, "hosted guidance\n");
   repo.write(`${plugin}/hooks/hosted-only.sh`, "hosted only\n");
+  for (const file of ownedText) repo.write(file, "hosted\n");
   const hosted = repo.commit("master", "connect to the hosted MCP server");
 
   repo.git("switch", "--quiet", "main");
@@ -278,6 +286,8 @@ test("a hosted master keeps its plugin files and takes no CLI pin from forward m
   repo.write(`${plugin}/hooks/guidance.sh`, "newer local guidance\n");
   repo.write(`${plugin}/scripts/launch-mcp.mjs`, "newer launch\n");
   repo.write(`${plugin}/scripts/added.mjs`, "new launcher helper\n");
+  repo.write(`${plugin}/.mcp.json`, { mcpServers: { superblocks: { command: "node", args: [] } } });
+  for (const file of ownedText) repo.write(file, "newer local\n");
   const pkg = repo.json("HEAD", `${plugin}/package.json`);
   pkg.overrides.qs = "6.16.1";
   repo.write(`${plugin}/package.json`, pkg);
@@ -301,17 +311,23 @@ test("a hosted master keeps its plugin files and takes no CLI pin from forward m
       "chore(channel): merge next into master",
       "",
       "Kept master's own copy instead of upstream changes to:",
+      `${plugin}/.mcp.json`,
+      `${plugin}/README.md`,
       `${plugin}/hooks/guidance.sh`,
       `${plugin}/package-lock.json`,
       `${plugin}/package.json`,
       `${plugin}/scripts/added.mjs`,
       `${plugin}/scripts/launch-mcp.mjs`,
+      `${plugin}/skills/configure/SKILL.md`,
+      "tests/superblocks-plugin.test.mjs",
     ].join("\n"),
   );
   assert.equal(repo.git("show", `${master.commit}:shared.txt`), "one\ntwo\nupstream fix");
   assert.deepEqual(repo.json(master.commit, `${plugin}/.mcp.json`), remote);
   assert.equal(repo.git("show", `${master.commit}:${plugin}/hooks/guidance.sh`), "hosted guidance");
   assert.equal(repo.git("show", `${master.commit}:${plugin}/hooks/hosted-only.sh`), "hosted only");
+  for (const file of ownedText)
+    assert.equal(repo.git("show", `${master.commit}:${file}`), "hosted");
   assert.equal(
     repo.git("ls-tree", "-r", "--name-only", master.commit, "--", `${plugin}/scripts`),
     "",
@@ -326,6 +342,22 @@ test("a hosted master keeps its plugin files and takes no CLI pin from forward m
     repo.json(staged.commit, `${plugin}/package.json`).dependencies["@superblocksteam/cli"],
     "2.0.0-next.1",
   );
+
+  // A later merge that leaves the kept paths alone adds no note.
+  repo.git("fetch", "--quiet", "origin");
+  repo.git("switch", "--quiet", "--detach", "origin/main");
+  repo.write("shared.txt", "one\ntwo\nsecond fix\n");
+  const later = next.prepare(repo.commit("main", "second shared fix"));
+  next.publish(later.commit);
+  const again = dev.prepare(later.commit);
+  dev.publish(again.commit);
+  assert.equal(
+    repo.git("log", "-1", "--format=%B", again.commit),
+    "chore(channel): merge next into master",
+  );
+  assert.equal(repo.git("show", `${again.commit}:shared.txt`), "one\ntwo\nsecond fix");
+  assert.deepEqual(repo.json(again.commit, `${plugin}/.mcp.json`), remote);
+  for (const file of ownedText) assert.equal(repo.git("show", `${again.commit}:${file}`), "hosted");
 });
 
 test("legacy package-only snapshots migrate without rewriting history or losing their pins", (t) => {
