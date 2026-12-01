@@ -295,6 +295,19 @@ test("a hosted master keeps its plugin files and takes no CLI pin from forward m
     repo.git("rev-list", "--parents", "-n", "1", master.commit).split(" ").slice(1),
     [hosted, staged.commit],
   );
+  assert.equal(
+    repo.git("log", "-1", "--format=%B", master.commit),
+    [
+      "chore(channel): merge next into master",
+      "",
+      "Kept master's own copy instead of upstream changes to:",
+      `${plugin}/hooks/guidance.sh`,
+      `${plugin}/package-lock.json`,
+      `${plugin}/package.json`,
+      `${plugin}/scripts/added.mjs`,
+      `${plugin}/scripts/launch-mcp.mjs`,
+    ].join("\n"),
+  );
   assert.equal(repo.git("show", `${master.commit}:shared.txt`), "one\ntwo\nupstream fix");
   assert.deepEqual(repo.json(master.commit, `${plugin}/.mcp.json`), remote);
   assert.equal(repo.git("show", `${master.commit}:${plugin}/hooks/guidance.sh`), "hosted guidance");
