@@ -4,9 +4,10 @@
 # one JSON line. It reads no files and makes no network calls.
 #
 # - SessionStart: rules for any Claude host (Claude Code or Cowork).
-# - PostToolUse and PostToolUseFailure: how to use Cowork's browser pane. Only
-#   Cowork names tools mcp__remote-devices__plugin_<plugin>_<server>__<tool>, so
-#   Claude Code, which has no browser pane, never gets these lines.
+# - PostToolUse and PostToolUseFailure: how to use Cowork's browser pane. Cowork
+#   names the plugin's hosted server's tools mcp__superblocks__<tool>. Claude Code
+#   names them mcp__plugin_superblocks_superblocks__<tool>, so Claude Code, which
+#   has no browser pane, never gets these lines.
 #
 # Plain sh on purpose: it is proven to run inside Cowork's VM, Node is not.
 
@@ -36,7 +37,7 @@ is() {
 
 case "$event" in
   SessionStart)
-    emit 'About the Superblocks tools: files the user attaches reach Superblocks through upload_artifact, not through a Claude artifact or the host'\''s own file-upload UI. A file that exists only in this chat'\''s scratchpad path (for example /tmp/claude-.../scratchpad) reaches Superblocks as text source in upload_artifact files: [{ path, content }], not through filePath. Superblocks never needs the user to restart Claude. Claude-in-Chrome is not a mid-turn canvas: it is not used to screenshot the live Vite app while a Gateway turn is held.'
+    emit 'About the Superblocks tools: files the user attaches reach Superblocks through upload_artifact, not through a Claude artifact or the host'\''s own file-upload UI. Superblocks never needs the user to restart Claude. Claude-in-Chrome is not a mid-turn canvas: it is not used to screenshot the live Vite app while a Gateway turn is held.'
     exit 0
     ;;
   PostToolUse | PostToolUseFailure) ;;
@@ -52,7 +53,7 @@ tool=${input#*\"tool_name\":}
 tool=${tool#*\"}
 tool=${tool%%\"*}
 case "$tool" in
-  mcp__remote-devices__plugin_*_superblocks__*) ;;
+  mcp__superblocks__*) ;;
   *) exit 0 ;;
 esac
 
@@ -108,12 +109,6 @@ case "${tool##*__}" in
         *) emit "This result's integration_url opens the integration in Superblocks. In Cowork it opens in the browser pane side panel. $browser_tools" ;;
       esac
     fi
-    ;;
-  login)
-    emit "In Cowork, a successful login applies to this same task, which continues with the updated account."
-    ;;
-  set_server)
-    emit "In Cowork, a successful server change applies to this same task, which continues after success."
     ;;
 esac
 exit 0

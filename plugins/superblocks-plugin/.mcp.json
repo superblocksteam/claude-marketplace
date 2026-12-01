@@ -1,13 +1,8 @@
 {
   "mcpServers": {
     "superblocks": {
-      "command": "node",
-      "args": [
-        "${CLAUDE_PLUGIN_ROOT}/scripts/launch-mcp.mjs"
-      ],
-      "env": {
-        "NODE_DEBUG": "gateway"
-      }
+      "type": "http",
+      "url": "https://master.superblocks.dev/mcp"
     }
   }
 }
