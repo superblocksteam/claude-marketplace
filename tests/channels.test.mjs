@@ -79,6 +79,14 @@ test("private npm failures explain credential recovery without replacing the err
   assert.equal(log.mock.callCount(), 2);
 });
 
+test("only dev may run without the CLI", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "superblocks-hosted-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  assert.equal(Channel.named("dev").hasCli(directory), false);
+  for (const name of ["beta", "next"])
+    assert.throws(() => Channel.named(name).hasCli(directory), /package\.json is missing/);
+});
+
 test("channels form the main -> next -> master chain", () => {
   assert.deepEqual(
     Channel.all().map(({ name, distTag, branch, parent }) => ({ name, distTag, branch, parent })),
