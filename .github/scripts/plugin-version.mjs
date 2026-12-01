@@ -34,7 +34,8 @@ export class PluginVersion {
       delete plugin.displayName;
     }
     hash.update(JSON.stringify(marketplace));
-    return `0.0.0-${this.channel}.h${hash.digest("hex").slice(0, 12)}.cli-${this.cliVersion}`;
+    const version = `0.0.0-${this.channel}.h${hash.digest("hex").slice(0, 12)}`;
+    return this.cliVersion ? `${version}.cli-${this.cliVersion}` : version;
   }
 
   #trackedFiles() {
