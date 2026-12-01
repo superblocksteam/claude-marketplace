@@ -105,8 +105,14 @@ export class Channel {
     return join(root, PLUGIN);
   }
 
+  // Only dev may drop the CLI for a hosted MCP server. On any other channel a
+  // missing package.json is a mistake, not a switch.
   hasCli(root) {
-    return existsSync(join(this.pinDirectory(root), "package.json"));
+    if (existsSync(join(this.pinDirectory(root), "package.json"))) return true;
+    if (this.name === "dev") return false;
+    throw new Error(
+      `${PLUGIN}/package.json is missing on ${this.branch}. Only dev connects to a hosted MCP server without the CLI.`,
+    );
   }
 
   pluginVersion(root) {

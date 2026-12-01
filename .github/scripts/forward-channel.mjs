@@ -71,25 +71,28 @@ export class ChannelBranch {
         }
         let message = `chore(channel): merge ${this.channel.parent} into ${this.channel.branch}`;
         if (hosted) {
-          // Upstream changes to the paths this branch keeps for itself are dropped.
-          // Name them in the merge commit and the log so a reviewer can port them.
-          const base = this.#git(["merge-base", previous, sourceSha], checkout);
-          const dropped = this.#git(
-            ["diff", "--name-only", base, sourceSha, "--", ...HOSTED_FILES],
-            checkout,
-          );
-          if (dropped) {
-            const note = `Kept ${this.channel.branch}'s own copy instead of upstream changes to:\n${dropped}`;
-            console.log(note);
-            message += `\n\n${note}`;
-          }
-          this.#git(["rm", "-r", "-q", "-f", "--ignore-unmatch", "--", ...HOSTED_FILES], checkout);
           const kept = this.#git(
             ["ls-tree", "--name-only", previous, "--", ...HOSTED_FILES],
             checkout,
           )
             .split("\n")
             .filter(Boolean);
+          if (kept.length) {
+            // Upstream changes to the paths this branch keeps for itself are dropped.
+            // Name them in the merge commit and the log so a reviewer can port them.
+            // Paths the branch removed on purpose, such as the CLI pin, are not listed.
+            const base = this.#git(["merge-base", previous, sourceSha], checkout);
+            const dropped = this.#git(
+              ["diff", "--name-only", base, sourceSha, "--", ...kept],
+              checkout,
+            );
+            if (dropped) {
+              const note = `Kept ${this.channel.branch}'s own copy instead of upstream changes to:\n${dropped}`;
+              console.log(note);
+              message += `\n\n${note}`;
+            }
+          }
+          this.#git(["rm", "-r", "-q", "-f", "--ignore-unmatch", "--", ...HOSTED_FILES], checkout);
           if (kept.length) this.#git(["checkout", previous, "--", ...kept], checkout);
         } else {
           writeFileSync(join(checkout, PLUGIN, "package-lock.json"), lock);
