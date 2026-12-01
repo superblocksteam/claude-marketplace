@@ -15,6 +15,10 @@ export class DevPinUpdate {
     const previous = this.#tip();
     return new GitWorktree(this.repository, "superblocks-dev-pin-").use(previous, (checkout) => {
       channel.assertCurrent(checkout);
+      if (!channel.hasCli(checkout)) {
+        console.log(`Skipping CLI ${version}: master uses a hosted MCP server.`);
+        return { changed: false, commit: previous, version };
+      }
       if (channel.cliVersion(checkout) === version)
         return { changed: false, commit: previous, version };
       channel.pinTo(checkout, version);

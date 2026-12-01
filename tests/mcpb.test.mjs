@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { packExtension } from "@anthropic-ai/mcpb/cli";
 
 test("the Cowork archive starts its bundled MCP dependency without a package manager", async (t) => {
+  if (!existsSync(new URL("../plugins/superblocks-plugin/package.json", import.meta.url)))
+    return t.skip("this branch uses a hosted MCP server");
   const directory = mkdtempSync(join(tmpdir(), "superblocks-mcpb-"));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   const plugin = join(directory, "installed plugin");

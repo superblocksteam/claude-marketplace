@@ -60,6 +60,14 @@ Each branch owns its exact CLI dependency and lockfile in
 branding. Product display-name changes merge forward; each channel keeps its
 own suffix. Other channels' pins are not stored on that branch.
 
+A channel whose plugin has no `package.json` connects to a hosted Superblocks
+MCP server instead of starting the CLI. Its branch keeps its own plugin
+`.mcp.json`, `hooks/`, `scripts/`, configure skill, plugin README and
+`tests/superblocks-plugin.test.mjs` when changes merge forward, so a merge never
+brings the CLI launcher back. Its version has no `.cli-` suffix, verification
+skips installing, packaging and starting the CLI, and **Update dev pin** does
+nothing for it.
+
 | Channel | Branch   | Claude Code marketplace                     |
 | ------- | -------- | ------------------------------------------- |
 | `beta`  | `main`   | `superblocksteam/claude-marketplace`        |

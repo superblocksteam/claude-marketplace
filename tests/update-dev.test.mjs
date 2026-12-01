@@ -432,4 +432,21 @@ if (state.rollbackDuringSmoke) execFileSync("git", ["--git-dir", state.origin, "
   assert.equal(finalLock.packages["node_modules/@superblocksteam/sdk"].version, "1.0.6");
   assert.equal(finalLock.packages["node_modules/new-transitive"].version, "2.0.0");
   console.log("Dev full dependency graph published:", JSON.stringify(finalLock.packages));
+  git("switch", "--quiet", "--detach", tip());
+  git("rm", "--quiet", `${plugin}/package.json`, `${plugin}/package-lock.json`);
+  git("commit", "--quiet", "-m", "connect to the hosted MCP server");
+  git("push", "--quiet", "origin", "HEAD:refs/heads/master");
+  const hosted = tip();
+  state({ version: "1.0.7" });
+  const before = readFileSync(callsFile, "utf8").trim().split("\n").length;
+  assert.deepEqual(update.prepare(), { changed: false, commit: hosted, version: "1.0.7" });
+  assert.deepEqual(
+    readFileSync(callsFile, "utf8")
+      .trim()
+      .split("\n")
+      .slice(before)
+      .map((line) => JSON.parse(line).args[0]),
+    ["view"],
+  );
+  assert.equal(tip(), hosted);
 });
