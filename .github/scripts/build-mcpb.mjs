@@ -17,10 +17,14 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { packExtension } from "@anthropic-ai/mcpb/cli";
 
 import { Channel } from "./channels.mjs";
+import { McpCommandBundle } from "./mcp-command-bundle.mjs";
 
-function copyRuntimeDependencies(dependencies, destination) {
+async function copyRuntimeDependencies(dependencies, destination) {
   const cli = join(dependencies, "@superblocksteam/cli");
-  const pending = [cli];
+  const command = await McpCommandBundle.prepare(dependencies);
+  const pending = [cli, ...(command?.packages ?? [])];
+  const docs = join(dependencies, "@superblocksteam/sdk-api");
+  if (command && existsSync(docs)) pending.push(docs);
   const copied = new Set();
   while (pending.length) {
     const source = realpathSync(pending.pop());
@@ -44,7 +48,7 @@ function copyRuntimeDependencies(dependencies, destination) {
       },
     });
     copied.add(source);
-    if (documentationOnly) continue;
+    if (documentationOnly || (command && source === cli)) continue;
     const required = { ...metadata.dependencies };
     if (source === cli) {
       delete required["@superblocksteam/sdk"];
@@ -68,6 +72,7 @@ function copyRuntimeDependencies(dependencies, destination) {
       else if (name in required) throw new Error(`Missing runtime dependency: ${name}`);
     }
   }
+  command?.write(destination);
 }
 
 if (process.argv.length !== 5) {
@@ -108,7 +113,7 @@ try {
   cpSync(join(plugin, "README.md"), join(bundle, "README.md"));
   cpSync(icon, join(bundle, "icon.png"));
   const dependencies = realpathSync(join(plugin, "node_modules"));
-  copyRuntimeDependencies(dependencies, join(bundle, "node_modules"));
+  await copyRuntimeDependencies(dependencies, join(bundle, "node_modules"));
   const manifest = {
     manifest_version: "0.3",
     name: pluginManifest.name,
