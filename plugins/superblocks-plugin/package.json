@@ -2,7 +2,7 @@
   "name": "superblocks-plugin",
   "private": true,
   "dependencies": {
-    "@superblocksteam/cli": "2.0.0-SNAPSHOT.9503ca5d334b83ae"
+    "@superblocksteam/cli": "2.0.0-SNAPSHOT.185bc7446d4e14b8"
   },
   "overrides": {
     "@ai-sdk/provider-utils@>=4.0.0-beta.10 <4.0.33": "4.0.33",
